@@ -58,6 +58,9 @@ Corvane's HR team handles thousands of routine queries a month from about 8,000 
 | NFR-4 | Data minimisation: employee name, email, phone, emergency-contact details and employee ID are never sent to the LLM and never written to logs or traces. |
 | NFR-5 | Compose rules: no `privileged`, no host network, no `docker.sock` mount, no bind mount outside the repository. |
 | NFR-6 | Maintainability: one small Python service with config in YAML, tests that run without network access, and a runbook. |
+| NFR-7 | Resilience: circuit breakers on HRIS and LLM calls, idempotent HRIS writes, sessions and pending confirmations survive a restart, separate liveness (`/health`) and readiness (`/ready`) checks. |
+| NFR-8 | Economics: structured (tool-use) router output; no LLM call where rules suffice; tokens and estimated cost recorded per turn and per eval run. |
+| NFR-9 | Observability: PII-free traces always; optional LangSmith export when `LANGSMITH_API_KEY` is set. |
 
 ## 6. Assumptions (to confirm in discovery and through the customer channel)
 
@@ -92,3 +95,4 @@ Corvane's HR team handles thousands of routine queries a month from about 8,000 
 | Date | Change | Source |
 | --- | --- | --- |
 | 2026-12-02 | v1.0 written for the spec gate | Brief, contract, policies, HRIS data |
+| 2026-12-02 | v1.1: NFR-7 to NFR-9 added (resilience, economics, observability) | Participant briefing pack (assessment rubric) |

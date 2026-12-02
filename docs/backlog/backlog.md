@@ -81,3 +81,23 @@ Each story names the requirements (FR/NFR) it delivers. Acceptance criteria are 
 
 ### S-14 Runbook and handover docs (P1) — handover
 - Given a new engineer with only the repository, then they can run the app, the tests and the evals, and change a policy or a keyword list by following `docs/runbook.md`.
+
+## Epic G — Production hardening (from the participant briefing rubric)
+
+### S-15 Circuit breakers (P1) — NFR-7
+- Given the HRIS fails 5 times in a row, then the next calls fail fast without contacting the HRIS for 30 s, and the employee gets the "can't reach the HR system" reply.
+- Given the cool-down has passed and one trial call succeeds, then the circuit closes.
+
+### S-16 Idempotent writes and state recovery (P1) — NFR-7
+- Given a leave request was completed, when the same request is confirmed again within 24 h, then the HRIS is not called again and the reply says it was already submitted (`completed`).
+- Given a pending confirmation, when the service restarts, then "yes" in the same session completes it.
+- Given any saved state, then it contains no HRIS profile data, and the ledger keys contain no PII.
+
+### S-17 Readiness (P1) — NFR-7
+- Given the HRIS rejects our key or is unreachable, then `GET /ready` returns 503 with the failing check. `/health` stays 200.
+
+### S-18 Structured output, cost and LangSmith (P1) — NFR-8, NFR-9
+- Given a policy question, then the router call uses a forced tool call with the `route` schema.
+- Given "What's my leave balance?" or "hello", then no LLM call is made.
+- Given any turn, then the trace has `cost_usd`, and the eval report shows total and per-turn cost.
+- Given `LANGSMITH_API_KEY` is set, then each turn is exported as a chain run with child spans and token usage, with no message text or personal data.
