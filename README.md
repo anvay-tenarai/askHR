@@ -13,6 +13,8 @@ Ask HR is a Python/FastAPI service (`app/`) with a local HRIS stand-in (`hris_mo
 | Run evals (real LLM) | `python evals/run_evals.py` (see `evals/README.md`) |
 | Operate or change it | `docs/runbook.md` |
 | See what's built and tested | `docs/backlog/backlog.md`, `docs/traceability.md` |
+| Check health / readiness | `GET /health` (liveness), `GET /ready` (readiness, 503 when a dependency is down) |
+| Make the demo | `evidence/notebooklm/` |
 
 ---
 

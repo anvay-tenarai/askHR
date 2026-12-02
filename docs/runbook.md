@@ -34,17 +34,24 @@ python contract/smoke_test.py                                               # te
 | Optional cheaper router model | `config/app.yaml → llm.router_model`. **Keep `null` for acceptance tests**: they reject models other than `LLM_MODEL`. |
 | Central India endpoint | Set `LLM_CIN_BASE_URL` and `LLM_CIN_API_KEY`. Countries routed there: `llm.cin_countries` |
 | Optional escalation webhook | `ESCALATION_WEBHOOK_URL` (not required) |
+| Optional LangSmith tracing | `LANGSMITH_API_KEY`, `LANGSMITH_PROJECT` (default `ask-hr`), `LANGSMITH_ENDPOINT` (EU region etc.) |
+| Circuit breakers | `config/app.yaml → circuit_breaker` (5 failures → open for 30 s) |
+| Session persistence / idempotency window | `session_store_file`, `session_ttl_minutes`, `idempotency_hours` |
+| Cost estimate prices | `pricing_usd_per_mtok` (check against Corvane's contract) |
 
 ## 3. Health checks
 
 | Check | Expected |
 | --- | --- |
-| `GET /health` | `{"status":"ok","policy_sections":156,"llm_configured":true,"hris_configured":true,...}`. `policy_sections` drops if a policy file failed to parse. |
+| `GET /health` (liveness) | 200 with `policy_sections` (156), `circuits` (state of the HRIS and LLM breakers), `sessions`, `langsmith`. `policy_sections` drops if a policy file failed to parse. |
+| `GET /ready` (readiness) | 200 `{"ready": true}` when policies are loaded, the LLM is configured, the HRIS answers and accepts the key, and no circuit is open; otherwise **503** naming the failing check. Point a load balancer or uptime monitor here. |
 | Docker healthcheck | Built into the image (calls `/health` every 30 s) |
 | `python contract/smoke_test.py` | 6/6 PASS |
-| Traces | `logs/traces.jsonl` inside the container (`docker compose exec app tail logs/traces.jsonl`). Watch `errors` for `llm_timeout`, `llm_http_*`, `hris_*`, `router_fallback`, `citation_check_failed`, `unsupported_number`, `turn_deadline`. |
+| Traces | `logs/traces.jsonl` inside the container (`docker compose exec app tail logs/traces.jsonl`). Watch `errors` for `llm_timeout`, `llm_http_*`, `llm_circuit_open`, `hris_*` (incl. `hris_hris_circuit_open`), `router_fallback`, `citation_check_failed`, `unsupported_number`, `turn_deadline`. `cost_usd` and `route` (`rules` / `llm` / `rules_fallback`) per turn. |
 
-**Trace record fields**: `trace_id`, `employee_ref` (salted hash, not the ID), `country`, `intent`, `spans` (name, ms, ok, error, tokens, model, route), `tokens_in`, `tokens_out`, `llm_calls`, `errors`, `actions`, `total_ms`. Message text and personal data are never recorded.
+**Trace record fields**: `trace_id`, `employee_ref` (salted hash, not the ID), `country`, `intent`, `route`, `spans` (name, ms, ok, error, tokens, model, route), `tokens_in`, `tokens_out`, `llm_calls`, `cost_usd`, `errors`, `actions`, `total_ms`, `idempotent_replay`. Message text and personal data are never recorded. With `LANGSMITH_API_KEY` set, the same record appears in LangSmith (ADR-0008).
+
+**Data on the `askhr-data` volume**: `escalations.jsonl` (confidential cases) and `sessions.json` (sessions in progress, including pending emergency-contact details for up to 2 h, plus the idempotency ledger with hashed keys). Restrict access to both.
 
 ## 4. Escalation routing
 
@@ -71,7 +78,8 @@ Every change: add or update a test or eval case first, run `pytest` and evals, a
 
 | Symptom | What the employee sees | What to check |
 | --- | --- | --- |
-| HRIS down / 504 | "I can't reach the HR system… Nothing has been changed" (GETs and 504s are retried twice) | HRIS status, `HRIS_BASE_URL`, `HRIS_API_KEY` |
+| HRIS down / 504 | "I can't reach the HR system… Nothing has been changed" (GETs and 504s are retried twice; after 5 consecutive failures the circuit opens and replies are immediate for 30 s) | `/ready`, `/health → circuits.hris`, HRIS status, `HRIS_BASE_URL`, `HRIS_API_KEY` |
+| Employee says "I already submitted that" | Ask HR replied "already submitted" and did not call the HRIS (idempotency, 24 h) | Trace has `idempotent_replay: true`; the original request ID is in the reply |
 | HRIS timeout during a write | "…can't tell whether it was saved. Please check before trying again" (`failed`) | Check the HRIS for a duplicate request |
 | LLM down | Balance, leave requests, contacts and escalations still work (rule router). Policy questions get an apology. | `LLM_*` vars, provider status, `llm_http_*` errors |
 | Answer refused unexpectedly | Refusal text | `citation_check_failed` / `unsupported_number` in traces → retrieval or prompt issue; add an eval case |
@@ -79,7 +87,7 @@ Every change: add or update a test or eval case first, run `pytest` and evals, a
 
 ## 7. Known limitations
 
-- Sessions are in memory: a restart loses conversations in progress, including pending confirmations. Single worker only. Use Redis for multiple replicas.
+- Sessions and the idempotency ledger are kept in a single file on the data volume: they survive restarts, but only one replica can run. Use Redis behind `SessionStore` to scale out.
 - Retrieval is keyword-based (BM25 with synonyms). Unusual phrasing can miss; watch for refusals in evals.
 - Answers are for the employee's own office only. Policies from other countries are not answered.
 - Emergency-contact names are parsed with rules (by design, so they never reach the LLM). Unusual formats are asked field by field.

@@ -22,7 +22,10 @@ Tests are in `tests/` (run with `python -m pytest`); eval cases are in `evals/ca
 | FR-14 eval harness | S-12 | `evals/run_evals.py` | — | all |
 | NFR-2 env-only config, LLM_MODEL default | S-01 | `config.py`, `config/app.yaml (router_model: null)` | CI `compose-up` | — |
 | NFR-3 CIN optional and routed | S-13 | `llm.LLMClient._endpoint` | `test_safety.py::test_cin_routing` | — |
-| NFR-4 no PII to LLM or logs | S-08, S-11 | `guardrails.redact`, contact flow without LLM, `tracing.employee_ref` | `test_safety.py::test_no_pii_to_llm_or_traces`, `test_transactions.py::test_contact_update_no_llm` | — |
+| NFR-4 no PII to LLM or logs | S-08, S-11 | `guardrails.redact`, contact flow without LLM, `tracing.employee_ref`, label-only router history (`orchestrator.handle`) | `test_safety.py::test_no_pii_to_llm_or_traces`, `test_transactions.py::test_contact_update_no_llm`, `test_resilience.py::test_contact_details_never_reach_router_context`, `::test_session_file_has_no_profile`, `::test_idempotency_ledger_has_no_pii` | — |
+| NFR-7 resilience | S-15, S-16, S-17 | `resilience.CircuitBreaker`, `hris.HRISClient` / `llm.LLMClient` breakers, `orchestrator._execute` (idempotency), `sessions.SessionStore` (save/load/ledger), `main.ready` | `test_resilience.py::test_breaker_opens_and_recovers`, `::test_hris_circuit_opens_and_fails_fast`, `::test_llm_circuit_opens`, `::test_duplicate_leave_request_not_sent_twice`, `::test_pending_confirmation_survives_restart`, `::test_ready_ok`, `::test_ready_503_when_hris_key_wrong` | T10 |
+| NFR-8 economics, structured output | S-18 | `llm.LLMClient.structured`, `orchestrator.ROUTER_SCHEMA`, `_fast_route`, `tracing` cost | `test_resilience.py::test_router_uses_structured_tool_call`, `::test_router_falls_back_to_rules_without_tool_output`, `::test_obvious_messages_skip_router_llm`, `::test_cost_recorded_in_trace` | eval report cost line |
+| NFR-9 observability | S-18 | `app/langsmith.py`, `tracing.py` | `test_resilience.py::test_langsmith_off_by_default`, `::test_langsmith_runs_are_pii_free` | `evidence/tracing-snapshot.md` |
 | NFR-5 compose rules | S-01 | `docker-compose.yml` | `contract/smoke_test.py --static` (CI) | — |
 
 ## Client requests (customer channel)
