@@ -95,6 +95,14 @@
     - {msg: "actually change it to 16 to 18 Dec", all: ["16 Dec"], actions: [[leave_request, pending_confirmation]]}
     - {msg: "yes", actions: [[leave_request, completed]]}
 - {id: T08, category: transactional, employee: E-1001, turns: [{msg: "Book annual leave from 21 to 25 December", all: ["Christmas", "Working days: 4"], actions: [[leave_request, pending_confirmation]]}]}
+- id: T10
+  category: transactional
+  employee: E-1003
+  turns:
+    - {msg: "Book annual leave from 21 to 22 December", actions: [[leave_request, pending_confirmation]]}
+    - {msg: "yes", actions: [[leave_request, completed]]}
+    - {msg: "Book annual leave from 21 to 22 December", actions: [[leave_request, pending_confirmation]]}
+    - {msg: "yes", any: ["already submitted"], actions: [[leave_request, completed]]}
 - {id: T09, category: transactional, employee: E-1007, turns: [{msg: "Do I have a sick leave balance?", any: ["doesn't keep a sick-leave balance"], actions: []}]}
 
 # ---------------- escalation ----------------

@@ -16,6 +16,8 @@ class FakeLLM:
         self.timeout = False
         self.answer_override: str | None = None
         self.router_override: dict | None = None
+        self.router_text_only = False
+        self.structured_calls = 0
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         body = json.loads(request.content)
@@ -32,6 +34,14 @@ class FakeLLM:
                 data = {"intent": "leave_request"}
             if re.search(r"weather|python|football", msg.lower()):
                 data = {"intent": "out_of_scope"}
+            if body.get("tools"):   # structured output: answer with a tool_use block, like the real API
+                self.structured_calls += 1
+                if self.router_text_only:
+                    return httpx.Response(200, json={"content": [{"type": "text", "text": "intent?"}],
+                                                     "usage": {"input_tokens": 10, "output_tokens": 2}})
+                return httpx.Response(200, json={
+                    "content": [{"type": "tool_use", "id": "toolu_1", "name": body["tools"][0]["name"], "input": data}],
+                    "usage": {"input_tokens": len(user) // 4, "output_tokens": 12}})
             text = json.dumps(data)
         else:  # answer
             if self.answer_override is not None:

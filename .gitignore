@@ -33,6 +33,7 @@ logs/
 data/
 evals/reports/traces.jsonl
 evals/reports/escalations.jsonl
+evals/reports/sessions.json
 .venv/
 __pycache__/
 *.pyc

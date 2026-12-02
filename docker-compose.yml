@@ -19,8 +19,13 @@ services:
       - EMBEDDING_MODEL
       - EMBEDDING_BASE_URL
       - EMBEDDING_API_KEY
+      # Optional integrations (not part of the contract; Ask HR runs without them)
+      - LANGSMITH_API_KEY
+      - LANGSMITH_PROJECT
+      - LANGSMITH_ENDPOINT
+      - ESCALATION_WEBHOOK_URL
     volumes:
-      - askhr-data:/app/data   # confidential escalation queue (named volume, not a host path)
+      - askhr-data:/app/data   # escalation queue + sessions/idempotency ledger (named volume, not a host path)
       - askhr-logs:/app/logs   # traces.jsonl
     restart: unless-stopped
 

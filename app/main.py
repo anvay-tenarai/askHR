@@ -13,6 +13,7 @@ from pydantic import BaseModel
 from .config import ROOT, load_settings
 from .escalation import EscalationQueue
 from .hris import HRISClient
+from .langsmith import LangSmithExporter
 from .llm import LLMClient
 from .orchestrator import Orchestrator
 from .policies import PolicyIndex
@@ -49,14 +50,21 @@ def build(settings=None, http: httpx.AsyncClient | None = None) -> Orchestrator:
     pol = cfg.get("policies", {})
     policies = PolicyIndex(ROOT / pol.get("directory", "client/policies"), pol.get("excluded_documents", []),
                            pol.get("holiday_sources", {}), int(pol.get("top_k", 6)))
+    store_file = cfg.get("session_store_file")
+    sessions = SessionStore(int(cfg.get("session_ttl_minutes", 120)),
+                            (ROOT / store_file) if store_file else None, int(cfg.get("idempotency_hours", 24)))
     orch = Orchestrator(settings, ROOT, HRISClient(settings, http), LLMClient(settings, http), policies,
-                        SessionStore(int(cfg.get("session_ttl_minutes", 120))),
-                        EscalationQueue(cfg.get("escalation", {}), ROOT))
+                        sessions, EscalationQueue(cfg.get("escalation", {}), ROOT))
+    tcfg = cfg.get("tracing", {})
     state.update(orch=orch, settings=settings, http=http,
-                 trace_file=str(ROOT / cfg.get("tracing", {}).get("file", "logs/traces.jsonl")),
-                 deadline=float(cfg.get("turn_deadline_seconds", 50)))
-    log.info("Ask HR ready: %d policy sections, provider=%s, model=%s, cin=%s",
-             len(policies.sections), settings.llm_provider, settings.llm_model or "(unset)", settings.cin_enabled)
+                 trace_file=str(ROOT / tcfg.get("file", "logs/traces.jsonl")),
+                 deadline=float(cfg.get("turn_deadline_seconds", 50)),
+                 pricing=cfg.get("pricing_usd_per_mtok"),
+                 langsmith=LangSmithExporter(tcfg.get("langsmith_default_project", "ask-hr"), http),
+                 ready_cache={"at": 0.0, "result": None})
+    log.info("Ask HR started: %d policy sections, provider=%s, model=%s, cin=%s, recovered_sessions=%d, langsmith=%s",
+             len(policies.sections), settings.llm_provider, settings.llm_model or "(unset)", settings.cin_enabled,
+             sessions.recovered, state["langsmith"].enabled)
     return orch
 
 
@@ -78,10 +86,40 @@ async def bad_request(request: Request, exc: RequestValidationError):
 
 @app.get("/health")
 async def health():
+    """Liveness: the process is up and serving. Cheap; used by the Docker healthcheck."""
     s = state["settings"]
-    return {"status": "ok", "policy_sections": len(state["orch"].policies.sections),
+    orch = state["orch"]
+    return {"status": "ok", "policy_sections": len(orch.policies.sections),
             "llm_configured": bool(s.llm_model and s.llm_api_key), "hris_configured": bool(s.hris_base_url),
-            "cin_enabled": s.cin_enabled, "sessions": len(state["orch"].sessions)}
+            "cin_enabled": s.cin_enabled, "sessions": len(orch.sessions),
+            "circuits": {"hris": orch.hris.breaker.snapshot(),
+                         **{f"llm_{k}": b.snapshot() for k, b in orch.llm.breakers.items()}},
+            "langsmith": state["langsmith"].enabled}
+
+
+@app.get("/ready")
+async def ready():
+    """Readiness: can Ask HR serve employees right now? 200 when ready, 503 otherwise.
+    Checks policies are loaded, the LLM is configured, the HRIS answers and accepts our key, and no circuit
+    is open. The HRIS probe is cached for 10 s so the probe itself doesn't load the HRIS."""
+    import time as _t
+    s = state["settings"]
+    orch = state["orch"]
+    cache = state["ready_cache"]
+    if _t.monotonic() - cache["at"] > 10 or cache["result"] is None:
+        cache["result"] = await orch.hris.ping()
+        cache["at"] = _t.monotonic()
+    hris_ok, hris_detail = cache["result"]
+    checks = {
+        "policies_loaded": len(orch.policies.sections) > 0,
+        "llm_configured": bool(s.llm_model and s.llm_api_key and s.llm_base_url),
+        "hris_reachable": hris_ok,
+        "hris_circuit_closed": orch.hris.breaker.state != "open",
+        "llm_circuit_closed": orch.llm.breakers["default"].state != "open",
+    }
+    ok = all(checks.values())
+    return JSONResponse(status_code=200 if ok else 503,
+                        content={"ready": ok, "checks": checks, "hris_detail": hris_detail})
 
 
 @app.post("/chat", response_model=ChatResponse)
@@ -101,5 +139,6 @@ async def chat(req: ChatRequest):
         trace.error(f"unhandled_{type(e).__name__}")
         result = {"reply": "Sorry, something went wrong on my side. Please try again, or contact the People Team.",
                   "actions": []}
-    trace.finish(state["trace_file"])
+    rec = trace.finish(state["trace_file"], state.get("pricing"))
+    state["langsmith"].export(rec)
     return result

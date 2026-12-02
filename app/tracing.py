@@ -71,8 +71,11 @@ class Trace:
             span["ms"] = round((time.perf_counter() - t0) * 1000, 1)
             self.rec["spans"].append(span)
 
-    def finish(self, path: str | None):
+    def finish(self, path: str | None, pricing: dict | None = None):
         self.rec["total_ms"] = round((time.perf_counter() - self.start) * 1000, 1)
+        if pricing:
+            self.rec["cost_usd"] = round(self.rec["tokens_in"] / 1e6 * float(pricing.get("input", 0))
+                                         + self.rec["tokens_out"] / 1e6 * float(pricing.get("output", 0)), 6)
         line = json.dumps(self.rec, ensure_ascii=False)
         log.info(line)
         if path:

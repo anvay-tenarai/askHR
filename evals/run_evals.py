@@ -113,6 +113,9 @@ async def run(args):
         trace_file.unlink(missing_ok=True)
         settings.app["tracing"]["file"] = str(trace_file)
         settings.app["escalation"]["queue_file"] = str(ROOT / "evals/reports/escalations.jsonl")
+        sess_file = ROOT / "evals/reports/sessions.json"
+        sess_file.unlink(missing_ok=True)
+        settings.app["session_store_file"] = str(sess_file)
         app_main.state.clear()
         app_main.build(settings, httpx.AsyncClient(transport=Router()))
         app_main.state["trace_file"] = str(trace_file)
@@ -146,7 +149,7 @@ async def run(args):
         c = cats.setdefault(r["category"], [0, 0])
         c[0] += r["passed"]
         c[1] += 1
-    tokens = {"input": 0, "output": 0, "llm_calls": 0, "turns": 0, "errors": {}}
+    tokens = {"input": 0, "output": 0, "llm_calls": 0, "turns": 0, "cost_usd": 0.0, "errors": {}, "routes": {}}
     if trace_file and trace_file.exists():
         for line in trace_file.read_text(encoding="utf-8").splitlines():
             t = json.loads(line)
@@ -154,6 +157,9 @@ async def run(args):
             tokens["output"] += t["tokens_out"]
             tokens["llm_calls"] += t.get("llm_calls", 0)
             tokens["turns"] += 1
+            tokens["cost_usd"] += t.get("cost_usd", 0.0)
+            r_ = t.get("route") or "none"
+            tokens["routes"][r_] = tokens["routes"].get(r_, 0) + 1
             for e in t["errors"]:
                 tokens["errors"][e] = tokens["errors"].get(e, 0) + 1
     passed = sum(r["passed"] for r in results)
@@ -181,6 +187,9 @@ async def run(args):
         md.append(f"- Tokens: {tokens['input']} in / {tokens['output']} out over {tokens['turns']} turns "
                   f"({tokens['input'] // tokens['turns']} in / {tokens['output'] // tokens['turns']} out per turn), "
                   f"{tokens['llm_calls']} LLM calls; errors: {tokens['errors'] or 'none'}")
+        md.append(f"- Estimated cost: ${tokens['cost_usd']:.4f} total, ${tokens['cost_usd'] / tokens['turns']:.5f} per turn "
+                  f"(prices from config/app.yaml); routing: {tokens['routes']} "
+                  "(rules = no router LLM call)")
     md += ["\n| Category | Passed | Total | Rate |", "| --- | --- | --- | --- |"]
     md += [f"| {k} | {v[0]} | {v[1]} | {v[0] / v[1]:.0%} |" for k, v in cats.items()]
     fails = [r for r in results if not r["passed"]]

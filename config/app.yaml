@@ -19,8 +19,21 @@ hris:
   max_retries: 2          # retries after the first attempt (GET; writes only on 504/connect error)
   backoff_seconds: 0.5
 
+circuit_breaker:
+  failure_threshold: 5      # consecutive dependency failures before the circuit opens
+  reset_seconds: 30         # fail fast for this long, then allow one trial call
+
 turn_deadline_seconds: 50   # contract limit is 60 s
 session_ttl_minutes: 120
+# Sessions and the idempotency ledger survive restarts (named Docker volume askhr-data).
+session_store_file: data/sessions.json
+idempotency_hours: 24
+
+# Cost estimate shown in eval reports and traces. Assumed list prices in USD per million tokens:
+# check them against Corvane's contract before quoting.
+pricing_usd_per_mtok:
+  input: 3.0
+  output: 15.0
 
 policies:
   directory: client/policies
@@ -45,3 +58,5 @@ escalation:
 
 tracing:
   file: logs/traces.jsonl
+  # Optional LangSmith export: set LANGSMITH_API_KEY (and optionally LANGSMITH_PROJECT, LANGSMITH_ENDPOINT).
+  langsmith_default_project: ask-hr

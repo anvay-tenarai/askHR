@@ -12,6 +12,7 @@ import logging
 import httpx
 
 from .config import Settings
+from .resilience import CircuitBreaker, CircuitOpen
 
 log = logging.getLogger("askhr.hris")
 
@@ -31,6 +32,8 @@ class HRISClient:
         self.retries = int(cfg.get("max_retries", 2))
         self.backoff = float(cfg.get("backoff_seconds", 0.5))
         self.http = http or httpx.AsyncClient()
+        cb = settings.app.get("circuit_breaker", {})
+        self.breaker = CircuitBreaker("hris", cb.get("failure_threshold", 5), cb.get("reset_seconds", 30))
 
     async def _call(self, method: str, path: str, trace=None, json_body=None, span_name="hris"):
         if not self.base:
@@ -41,17 +44,24 @@ class HRISClient:
         last = HRISError("hris_unavailable")
         for attempt in range(self.retries + 1):
             if attempt:
-                await asyncio.sleep(self.backoff * attempt)
+                await asyncio.sleep(self.backoff * attempt)   # linear backoff: 0.5 s, 1.0 s
+            try:
+                self.breaker.before_call()
+            except CircuitOpen:
+                last = HRISError("hris_circuit_open")
+                break
             ctx = trace.span(span_name, attempt=attempt) if trace else _null()
             with ctx as span:
                 try:
                     r = await self.http.request(method, url, headers=headers, json=json_body,
                                                 timeout=self.timeout)
                 except httpx.ConnectError:
+                    self.breaker.failure()
                     span["ok"], span["error"] = False, "hris_connect"
                     last = HRISError("hris_unavailable")
                     continue
                 except httpx.TimeoutException:
+                    self.breaker.failure()
                     span["ok"], span["error"] = False, "hris_timeout"
                     last = HRISError("hris_timeout")
                     if write:
@@ -59,12 +69,17 @@ class HRISClient:
                         break
                     continue
                 except httpx.HTTPError:
+                    self.breaker.failure()
                     span["ok"], span["error"] = False, "hris_network"
                     last = HRISError("hris_unavailable")
                     if write:
                         break
                     continue
                 span["status"] = r.status_code
+                if r.status_code >= 500:
+                    self.breaker.failure()
+                else:
+                    self.breaker.success()      # the HRIS answered, even if with a 4xx
                 if r.status_code in (200, 201):
                     return r.json()
                 try:
@@ -80,6 +95,19 @@ class HRISClient:
         if trace:
             trace.error(f"hris_{last.code}")
         raise last
+
+    async def ping(self) -> tuple[bool, str]:
+        """Readiness probe: the HRIS answers and accepts our key (404 for an unknown ID is fine)."""
+        if not self.base:
+            return False, "HRIS_BASE_URL not set"
+        try:
+            r = await self.http.get(f"{self.base}/api/v2/employees/E-READY-PROBE",
+                                    headers={"X-API-Key": self.key}, timeout=3)
+        except httpx.HTTPError as e:
+            return False, type(e).__name__
+        if r.status_code in (200, 404):
+            return True, "ok"
+        return False, f"http_{r.status_code}"
 
     async def get_profile(self, emp_id: str, trace=None) -> dict:
         return await self._call("GET", f"/employees/{emp_id}", trace, span_name="hris.profile")

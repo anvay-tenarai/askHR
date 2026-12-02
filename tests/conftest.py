@@ -29,6 +29,7 @@ def env(tmp_path):
     settings.app["escalation"]["queue_file"] = str(tmp_path / "esc.jsonl")
     settings.app["tracing"]["file"] = str(tmp_path / "traces.jsonl")
     settings.app["hris"]["backoff_seconds"] = 0
+    settings.app["session_store_file"] = str(tmp_path / "sessions.json")
     settings.app["llm"]["max_retries"] = 1
     http = httpx.AsyncClient(transport=make_transport(fake, hris_main.app))
     main.state.clear()
