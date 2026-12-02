@@ -1,0 +1,47 @@
+# Ask HR application settings (committed, non-secret).
+# Endpoints, keys and the main chat model come ONLY from the 11 contract env vars.
+# See docs/runbook.md for how to change these safely.
+
+llm:
+  # Optional cheaper model for intent routing, e.g. "claude-haiku-5-5".
+  # Keep null for acceptance tests: they reject any model other than LLM_MODEL.
+  router_model: null
+  timeout_seconds: 20
+  max_retries: 1
+  router_max_tokens: 300
+  answer_max_tokens: 700
+  anthropic_version: "2023-06-01"
+  # Countries whose turns use LLM_CIN_BASE_URL/LLM_CIN_API_KEY when both are set (assumption A-3).
+  cin_countries: ["IN"]
+
+hris:
+  timeout_seconds: 8
+  max_retries: 2          # retries after the first attempt (GET; writes only on 504/connect error)
+  backoff_seconds: 0.5
+
+turn_deadline_seconds: 50   # contract limit is 60 s
+session_ttl_minutes: 120
+
+policies:
+  directory: client/policies
+  top_k: 6
+  # Superseded by the 2026 country policies (assumption A-1, ADR-0002).
+  excluded_documents:
+    - global/leave-overview-2023.pdf
+  # Which file holds each office's public-holiday table.
+  holiday_sources:
+    US: us/holidays-2026.pdf
+    IN: in/holidays-2026-pune.pdf
+    DE: de/urlaub.md
+
+escalation:
+  queue_file: data/escalations.jsonl
+  # Who receives confidential escalations, per country (placeholders until the HRBP confirms).
+  hrbp_routing:
+    US: "HRBP Chicago"
+    IN: "HRBP Pune"
+    DE: "HRBP Munich"
+  default: "Head of People"
+
+tracing:
+  file: logs/traces.jsonl
