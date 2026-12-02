@@ -1,0 +1,38 @@
+# Secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Node
+node_modules/
+
+# Local data and logs
+logs/
+*.log
+.chroma/
+*.sqlite3
+
+# OS and editors
+.DS_Store
+.idea/
+.vscode/
+
+# Ask HR runtime output (may contain confidential escalation text: never commit)
+logs/
+data/
+evals/reports/traces.jsonl
+evals/reports/escalations.jsonl
+.venv/
+__pycache__/
+*.pyc

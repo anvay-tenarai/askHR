@@ -1,0 +1,83 @@
+name: checks
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  secret-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Scan full history for committed secrets
+        run: |
+          docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:v8.18.4 \
+            detect --source /repo --redact --verbose
+
+  contract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Integration contract is present and unchanged in shape
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          spec = Path("contract/openapi.yaml").read_text()
+          for needle in ("/chat:", "employee_id", "session_id", "message", "reply", "actions",
+                         "leave_request", "emergency_contact_update", "hr_escalation",
+                         "pending_confirmation", "completed", "failed", "cancelled"):
+              assert needle in spec, f"contract/openapi.yaml no longer mentions {needle}"
+          print("contract file OK")
+          PY
+      - name: Compose follows the integration contract
+        run: python3 contract/smoke_test.py --static
+
+  # Added by Ask HR: unit tests (offline, fake LLM) on every push.
+  unit-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -r requirements-dev.txt
+      - run: python -m pytest
+
+  # Added by Ask HR: build and start the real stack with Docker Compose, then run the public
+  # smoke tests against it. Uses the local HRIS mock and no LLM key (the app degrades gracefully),
+  # so it proves the build, startup and contract without spending tokens.
+  compose-up:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Write a CI-only .env (no secrets)
+        run: |
+          cat > .env <<'ENV'
+          HRIS_BASE_URL=http://hris-mock:8080
+          HRIS_API_KEY=ci-key
+          LLM_PROVIDER=anthropic
+          LLM_MODEL=claude-sonnet-5-5
+          LLM_BASE_URL=http://127.0.0.1:9
+          LLM_API_KEY=ci-no-key
+          LLM_CIN_BASE_URL=
+          LLM_CIN_API_KEY=
+          EMBEDDING_MODEL=text-embedding-3-small
+          EMBEDDING_BASE_URL=
+          EMBEDDING_API_KEY=
+          SMOKE_EMPLOYEE_ID=E-1007
+          ENV
+      - run: docker compose up --build -d
+      - name: Wait for /health
+        run: |
+          for i in $(seq 1 30); do curl -sf localhost:8000/health && exit 0; sleep 2; done
+          docker compose logs; exit 1
+      - run: python3 contract/smoke_test.py
+      - name: Leave balance works end to end through the HRIS mock
+        run: |
+          curl -s -X POST localhost:8000/chat -H 'content-type: application/json' \
+            -d '{"employee_id":"E-1007","session_id":"ci","message":"what is my leave balance?"}' | tee out.json
+          grep -q "20 days available" out.json
+      - if: always()
+        run: docker compose logs --tail=100

@@ -1,0 +1,45 @@
+services:
+  # Ask HR. Serves POST /chat on host port 8000.
+  # The environment list is names only, no values: Docker Compose fills them from your shell
+  # or from .env during development, and from Corvane's settings when the submission is run.
+  # See client/integration-contract.md and docs/runbook.md.
+  app:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      - HRIS_BASE_URL
+      - HRIS_API_KEY
+      - LLM_PROVIDER
+      - LLM_MODEL
+      - LLM_BASE_URL
+      - LLM_API_KEY
+      - LLM_CIN_BASE_URL
+      - LLM_CIN_API_KEY
+      - EMBEDDING_MODEL
+      - EMBEDDING_BASE_URL
+      - EMBEDDING_API_KEY
+    volumes:
+      - askhr-data:/app/data   # confidential escalation queue (named volume, not a host path)
+      - askhr-logs:/app/logs   # traces.jsonl
+    restart: unless-stopped
+
+  # Local stand-in for Corvane's HRIS v2 (development only). To use it, set
+  # HRIS_BASE_URL=http://hris-mock:8080 in .env. In acceptance tests HRIS_BASE_URL points at
+  # Corvane's HRIS test service instead and this service is simply unused.
+  hris-mock:
+    build: .
+    command: ["uvicorn", "hris_mock.main:app", "--host", "0.0.0.0", "--port", "8080"]
+    environment:
+      - HRIS_API_KEY
+    expose:
+      - "8080"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8080/health', timeout=4)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+volumes:
+  askhr-data:
+  askhr-logs:
