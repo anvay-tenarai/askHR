@@ -12,5 +12,6 @@ AI coding assistants were used to draft code, tests and documents. Every output 
 | 6 | 2026-12-02 | Balance reply | Showed "Carried over from 2025: 0 days" for German employees with nothing carried over (e.g. E-1023): noisy and confusing | Reviewing replies against the synthetic data | Only shown when days > 0 |
 | 7 | 2026-12-02 | Suggestion to use a cheaper Haiku model for routing by default | The integration contract says acceptance tests reject any model other than `LLM_MODEL`, so every turn would fail | Checking the suggestion against `client/integration-contract.md` | `router_model: null` by default; documented in ADR-0005 |
 | 8 | 2026-12-02 | Assumed `docker compose build` had been verified | Image build couldn't be run in the development sandbox (registry blocked) | Ran the build and read the error, rather than assuming success | Added the CI `compose-up` job that builds, starts and smoke-tests the stack on every push |
+| 9 | 2026-12-02 | Eval report writer (write_text without an encoding) | Crashed on Windows: the cp1252 encoding cannot write the arrow character, so it only worked on Linux/Mac | First eval run on the developer's Windows laptop | Explicit encoding="utf-8" on every file read and write in evals/ and evidence/ |
 
 _Add a row every time AI output is wrong — including wrong answers found in eval runs with the real model._

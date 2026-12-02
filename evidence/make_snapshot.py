@@ -10,7 +10,7 @@ from collections import Counter
 from pathlib import Path
 
 src = Path(sys.argv[1] if len(sys.argv) > 1 else "evals/reports/traces.jsonl")
-rows = [json.loads(l) for l in src.read_text().splitlines() if l.strip()]
+rows = [json.loads(l) for l in src.read_text(encoding="utf-8").splitlines() if l.strip()]
 out = Path(__file__).parent / "tracing-snapshot.md"
 lat = [r["total_ms"] for r in rows]
 errors = Counter(e for r in rows for e in r["errors"])
@@ -32,5 +32,5 @@ picks = [r for r in rows if r.get("llm_calls", 0) >= 2][:1] + [r for r in rows i
         [r for r in rows if r["errors"]][:1]
 md += [json.dumps(r, indent=1) for r in picks]
 md.append("```")
-out.write_text("\n".join(md) + "\n")
+out.write_text("\n".join(md) + "\n", encoding="utf-8")
 print(f"wrote {out}")

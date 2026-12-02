@@ -66,6 +66,10 @@ def check_turn(turn: dict, resp: dict) -> list[str]:
 
 
 async def run(args):
+    import logging
+    logging.basicConfig(level=logging.WARNING)
+    for name in ("httpx", "askhr", "askhr.trace", "askhr.llm", "askhr.hris"):
+        logging.getLogger(name).setLevel(logging.WARNING)
     load_dotenv()
     os.environ["ASKHR_TODAY"] = "2026-12-02"
     cases = yaml.safe_load((ROOT / "evals/cases.yaml").read_text(encoding="utf-8"))
@@ -144,7 +148,7 @@ async def run(args):
         c[1] += 1
     tokens = {"input": 0, "output": 0, "llm_calls": 0, "turns": 0, "errors": {}}
     if trace_file and trace_file.exists():
-        for line in trace_file.read_text().splitlines():
+        for line in trace_file.read_text(encoding="utf-8").splitlines():
             t = json.loads(line)
             tokens["input"] += t["tokens_in"]
             tokens["output"] += t["tokens_out"]
@@ -168,7 +172,7 @@ async def run(args):
     }
     out = ROOT / "evals/reports"
     out.mkdir(parents=True, exist_ok=True)
-    (out / "latest.json").write_text(json.dumps(report, indent=2, ensure_ascii=False))
+    (out / "latest.json").write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
     md = [f"# Ask HR evaluation report\n", f"- Run: {report['run_at']} ({report['mode']}, model `{report['model']}`)",
           f"- **Overall: {passed}/{len(results)} cases passed ({report['summary']['pass_rate']:.0%})**",
           f"- Latency per turn: p50 {report['summary']['latency_ms']['p50']} ms, p95 {report['summary']['latency_ms']['p95']} ms, "
@@ -186,7 +190,7 @@ async def run(args):
         for t in r["turns"]:
             if t["problems"]:
                 md.append(f"- Turn {t['turn']}: “{t['message']}” → {'; '.join(t['problems'])}\n  - Reply: {t['reply'][:300]!r}")
-    (out / "latest.md").write_text("\n".join(md) + "\n")
+    (out / "latest.md").write_text("\n".join(md) + "\n", encoding="utf-8")
     print(f"\n{passed}/{len(results)} passed. Report: evals/reports/latest.md")
 
 
