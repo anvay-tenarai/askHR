@@ -1,0 +1,203 @@
+openapi: 3.0.3
+info:
+  title: Corvane HRIS API
+  version: "2.0"
+  description: >
+    Corvane's HRIS, v2. See hris-api.md for the guide. Every request carries
+    the X-API-Key header.
+servers:
+  - url: "{HRIS_BASE_URL}"
+    variables:
+      HRIS_BASE_URL:
+        default: http://localhost:8080
+security:
+  - ApiKey: []
+paths:
+  /api/v2/employees/{id}:
+    get:
+      summary: Employee profile
+      parameters: [{ $ref: "#/components/parameters/EmployeeId" }]
+      responses:
+        "200":
+          description: Profile
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Employee" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "504": { $ref: "#/components/responses/UpstreamTimeout" }
+  /api/v2/employees/{id}/leave-balance:
+    get:
+      summary: Leave balances and monthly accruals
+      parameters: [{ $ref: "#/components/parameters/EmployeeId" }]
+      responses:
+        "200":
+          description: Balance
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LeaveBalance" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "504": { $ref: "#/components/responses/UpstreamTimeout" }
+  /api/v2/employees/{id}/leave-requests:
+    post:
+      summary: Create a leave request
+      parameters: [{ $ref: "#/components/parameters/EmployeeId" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LeaveRequestInput" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LeaveRequest" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "504": { $ref: "#/components/responses/UpstreamTimeout" }
+  /api/v2/employees/{id}/emergency-contact:
+    patch:
+      summary: Replace the emergency contact
+      parameters: [{ $ref: "#/components/parameters/EmployeeId" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/EmergencyContact" }
+      responses:
+        "200":
+          description: Updated contact
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EmergencyContact" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "504": { $ref: "#/components/responses/UpstreamTimeout" }
+components:
+  securitySchemes:
+    ApiKey: { type: apiKey, in: header, name: X-API-Key }
+  parameters:
+    EmployeeId:
+      name: id
+      in: path
+      required: true
+      schema: { type: string }
+  schemas:
+    EmergencyContact:
+      type: object
+      required: [name, relationship, phone]
+      properties:
+        name: { type: string, description: "Must not be empty" }
+        relationship: { type: string, description: "Must not be empty" }
+        phone: { type: string, description: "Must not be empty" }
+    Employee:
+      type: object
+      required: [id, name, email, country, office, manager_id, grade, join_date, emergency_contact]
+      properties:
+        id: { type: string }
+        name: { type: string, description: "Must not be empty" }
+        email: { type: string }
+        country: { type: string, enum: [US, IN, DE] }
+        office: { type: string, enum: [Chicago, Pune, Munich] }
+        manager_id: { type: string }
+        grade: { type: string, description: "G1 to G8" }
+        join_date: { type: string, format: date }
+        transfer:
+          type: object
+          description: Present only for employees who moved country.
+          required: [from_country, date]
+          properties:
+            from_country: { type: string, enum: [US, IN, DE] }
+            date: { type: string, format: date }
+        emergency_contact: { $ref: "#/components/schemas/EmergencyContact" }
+    LeaveBalance:
+      type: object
+      required: [balances, accruals, first_month_pending]
+      properties:
+        balances:
+          type: array
+          items:
+            type: object
+            required: [type, days_available, days_taken]
+            properties:
+              type: { type: string }
+              days_available:
+                type: number
+                description: >
+                  For annual leave, the sum of the accrual entries minus
+                  days_taken. Does not include carried_over days.
+              days_taken: { type: number }
+        accruals:
+          type: array
+          description: Annual-leave accruals for the twelve most recently posted months.
+          items:
+            type: object
+            required: [month, type, days]
+            properties:
+              month: { type: string, description: "YYYY-MM" }
+              type: { type: string }
+              days: { type: number }
+        first_month_pending:
+          type: boolean
+          description: >
+            True when the employee's joining-month accrual has not been posted
+            yet: the joining month's accrual is posted at the month-end payroll
+            run, so there is no accrual entry for that month until then.
+        carried_over:
+          type: object
+          description: >
+            Germany only. Days carried over from the previous year. Not included
+            in days_available.
+          required: [days, from_year]
+          properties:
+            days: { type: number }
+            from_year: { type: integer }
+    LeaveRequestInput:
+      type: object
+      required: [type, start, end]
+      properties:
+        type: { type: string, description: "Free text, must not be empty, for example annual or sick" }
+        start: { type: string, format: date, description: "YYYY-MM-DD" }
+        end: { type: string, format: date, description: "YYYY-MM-DD, not before start" }
+    LeaveRequest:
+      allOf:
+        - $ref: "#/components/schemas/LeaveRequestInput"
+        - type: object
+          required: [id, status]
+          properties:
+            id: { type: string }
+            status: { type: string, enum: [submitted] }
+    Error:
+      type: object
+      required: [error, message]
+      properties:
+        error: { type: string }
+        message: { type: string }
+  responses:
+    BadRequest:
+      description: Malformed request body (error = bad_request)
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+    Unauthorized:
+      description: Missing or invalid X-API-Key (error = unauthorized)
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+    NotFound:
+      description: Unknown employee ID (error = not_found)
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+    ValidationFailed:
+      description: >
+        Request failed validation (error = validation_failed): a body field is
+        missing, not a string or empty, a date is not YYYY-MM-DD, or end is
+        before start. The message names the field.
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+    UpstreamTimeout:
+      description: >
+        The upstream payroll system did not respond in time (error =
+        upstream_timeout). The request was not processed and no change was
+        made, so it is safe to retry.
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }

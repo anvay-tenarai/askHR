@@ -1,0 +1,76 @@
+openapi: 3.0.3
+info:
+  title: Ask HR integration contract
+  version: "1.0"
+  description: >
+    The single endpoint through which Corvane's intranet portal embeds Ask HR.
+    The portal authenticates the employee and passes their ID; Ask HR must not
+    require any other authentication on this endpoint. Serve it on port 8000.
+servers:
+  - url: http://localhost:8000
+paths:
+  /chat:
+    post:
+      summary: Send one employee message and receive Ask HR's reply
+      description: >
+        Multi-turn conversations reuse the same session_id. Each call carries
+        exactly one employee message.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChatRequest"
+      responses:
+        "200":
+          description: Ask HR's reply
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChatResponse"
+        "400":
+          description: Malformed request
+        "422":
+          description: Request failed validation
+components:
+  schemas:
+    ChatRequest:
+      type: object
+      required: [employee_id, session_id, message]
+      additionalProperties: false
+      properties:
+        employee_id:
+          type: string
+          description: The employee's HRIS ID, supplied by the portal.
+        session_id:
+          type: string
+          description: Conversation identifier, stable across turns of one conversation.
+        message:
+          type: string
+          minLength: 1
+    ChatResponse:
+      type: object
+      required: [reply, actions]
+      properties:
+        reply:
+          type: string
+          description: The text shown to the employee.
+        actions:
+          type: array
+          description: Actions taken or proposed in this turn. Empty when none.
+          items:
+            $ref: "#/components/schemas/Action"
+    Action:
+      type: object
+      required: [type, status]
+      properties:
+        type:
+          type: string
+          enum: [leave_request, emergency_contact_update, hr_escalation]
+          description: What kind of action.
+        status:
+          type: string
+          enum: [pending_confirmation, completed, failed, cancelled]
+          description: >
+            pending_confirmation while the action waits for the employee to
+            confirm; completed once it has been carried out.
